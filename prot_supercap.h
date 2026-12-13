@@ -1,7 +1,8 @@
 /**
  * @file prot_supercap.h
  * @brief 超电向底盘发送的标准 CAN/FDCAN 遥测协议（单帧 0x100，固定 8 字节，小端序）。
- * @details 64 bit 帧布局：
+ * @details 定义 SUPERCAP_BOARD 宏时编译超电功控板发送端，未定义时默认编译底盘/测试架接收端。
+ *          64 bit 帧布局：
  *          - Byte 0～1：bit 0～10 为故障位，bit 11 保留为零，bit 12～15 为 4 位芯片温度档位（×10 为 °C）；
  *          - Byte 2：8 位累计故障恢复重启次数；
  *          - Byte 3～4：16 位底盘侧电流（I_BAT - I_A）；
@@ -13,24 +14,6 @@
 #include <stdint.h>
 
 /* ==================== 宏定义 ==================== */
-
-/** @brief 板卡角色定义：超电功控板（发送 0x100 遥测帧）。 */
-#define SUPERCAP_BOARD_POWER_CTRL (0U)
-/** @brief 板卡角色定义：底盘板/测试架（接收并解码 0x100 遥测帧）。 */
-#define SUPERCAP_BOARD_CHASSIS (1U)
-
-/**
- * @brief 当前工程板卡角色选择（功控板设为 SUPERCAP_BOARD_POWER_CTRL，底盘板设为 SUPERCAP_BOARD_CHASSIS）。
- * @note 允许通过编译器预定义宏覆盖，默认在超电功控板工程中配置为功控板。
- */
-#ifndef SUPERCAP_BOARD_ROLE
-#define SUPERCAP_BOARD_ROLE SUPERCAP_BOARD_POWER_CTRL
-#endif
-
-#if (SUPERCAP_BOARD_ROLE != SUPERCAP_BOARD_POWER_CTRL) \
-    && (SUPERCAP_BOARD_ROLE != SUPERCAP_BOARD_CHASSIS)
-#error "SUPERCAP_BOARD_ROLE must be SUPERCAP_BOARD_POWER_CTRL or SUPERCAP_BOARD_CHASSIS"
-#endif
 
 /** @brief 总线模式定义：经典 CAN，固定 1 Mbps。 */
 #define CHASSIS_CAN (0U)
@@ -149,7 +132,7 @@ typedef struct
     float cap_voltage_v; /**< 由最大可放电功率反推得到的电容电压，单位 V（功率低于拐点或保护态时为 0 V）。 */
 } SupercapCanRxData_t;
 
-#if (SUPERCAP_BOARD_ROLE == SUPERCAP_BOARD_POWER_CTRL)
+#ifdef SUPERCAP_BOARD
 /* ==================== 全局函数声明 ==================== */
 
 /**
@@ -163,7 +146,7 @@ void SupercapCan_Init(void);
  * @pre 仅由 Timer A 的 1 ms 回调调用，FDCAN2 已启动；未入队时舍弃本帧，不重试。
  */
 void SupercapCan_Send1ms(void);
-#elif (SUPERCAP_BOARD_ROLE == SUPERCAP_BOARD_CHASSIS)
+#else
 /* ==================== 外部变量声明 ==================== */
 
 /** @brief 底盘侧最近一次解码的遥测数据。 */

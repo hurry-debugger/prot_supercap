@@ -1,10 +1,10 @@
 /**
  * @file prot_supercap.c
- * @brief 超电遥测（单帧 0x100）的 CAN/FDCAN 打包与解包，按板卡角色编译。
+ * @brief 超电遥测（单帧 0x100）的 CAN/FDCAN 打包与解包，通过是否定义 SUPERCAP_BOARD 区分功控板与默认底盘/测试架。
  */
 #include "prot_supercap.h"
 
-#if (SUPERCAP_BOARD_ROLE == SUPERCAP_BOARD_POWER_CTRL)
+#ifdef SUPERCAP_BOARD
 
 #include "bsp_analog.h"
 #include "bsp_can.h"
@@ -87,7 +87,7 @@ static uint16_t SupercapCan_FloatToUint(float value, float min_val, float max_va
                       + 0.5f);
 }
 
-#elif (SUPERCAP_BOARD_ROLE == SUPERCAP_BOARD_CHASSIS)
+#else
 
 #include <math.h>
 #include <stddef.h>
