@@ -3,10 +3,11 @@
  * @brief 超电向底盘发送的标准 CAN/FDCAN 遥测协议（单帧 0x100，固定 8 字节，小端序）。
  * @details 定义 SUPERCAP_BOARD 宏时编译超电功控板发送端，未定义时默认编译底盘/测试架接收端。
  *          64 bit 帧布局：
- *          - Byte 0～1：bit 0～10 为故障位，bit 11 保留为零，bit 12～15 为 4 位芯片温度档位（×10 为 °C）；
+ *          - Byte 0～1：bit 0～10 为 11 位故障位，bit 11 保留为零，bit 12～15 为 4 位芯片温度档位（×10 为 °C）；
  *          - Byte 2：8 位累计故障恢复重启次数；
- *          - Byte 3～4：16 位底盘侧电流（I_BAT - I_A）；
- *          - Byte 5～7：bit 0～13 为 14 位裁判端电压，bit 14～23 为 10 位最大可放电功率（0～1023 W）。
+ *          - Byte 3～4：16 位有符号定点底盘实测功率（int16_t，小端序，0.05 W/LSB，范围 -1638.35～+1638.35 W）；
+ *          - Byte 5～7：bit 0～11 为 12 位无符号定点电容实测电压（0.00～40.95 V，0.01 V/LSB），
+ *            bit 12～23 为 12 位无符号定点最大可放电功率（0.0～500.0 W，500/4095 ≈ 0.1221 W/LSB）。
  */
 #ifndef SUPERCAP_PROT_SUPERCAP_H
 #define SUPERCAP_PROT_SUPERCAP_H
@@ -37,65 +38,46 @@
 /** @brief 遥测帧固定长度，单位字节。 */
 #define SUPERCAP_CAN_FRAME_LEN (8U)
 /** @brief Byte 0～1 的故障字段掩码，bit 0～10 有效，bit 11 保留为零。 */
-#define SUPERCAP_CAN_FAULT_MASK (0x0FFFU)
+#define SUPERCAP_CAN_FAULT_MASK (0x07FFU)
 /** @brief 4 位芯片温度档位在 Byte 0～1 中的右移位偏置。 */
 #define SUPERCAP_CAN_TEMP_SHIFT (12U)
 /** @brief 4 位芯片温度档位掩码（范围 0～15）。 */
 #define SUPERCAP_CAN_TEMP_MASK (0x0FU)
 /** @brief 温度档位换算比例，单位 °C/档（读取档位乘 10 得当前温度）。 */
 #define SUPERCAP_CAN_TEMP_SCALE_C (10U)
-/** @brief 电流无符号量化位宽，单位 bit。 */
-#define SUPERCAP_CAN_CURRENT_BITS (16U)
-/** @brief 电压无符号量化位宽，单位 bit。 */
-#define SUPERCAP_CAN_VOLTAGE_BITS (14U)
-/** @brief 14 位电压码掩码，位于 Byte 5～7 的 bit 0～13。 */
-#define SUPERCAP_CAN_VOLTAGE_MASK (0x3FFFUL)
-/** @brief 可放电功率无符号量化位宽，单位 bit。 */
-#define SUPERCAP_CAN_POWER_BITS (10U)
-/** @brief 10 位功率码在 Byte 5～7 24 位字中的位偏置。 */
-#define SUPERCAP_CAN_POWER_SHIFT (14U)
-/** @brief 10 位功率码掩码（范围 0～1023）。 */
-#define SUPERCAP_CAN_POWER_MASK (0x03FFUL)
-/** @brief 协议约定的电压量程下限，单位 V。 */
-#define SUPERCAP_CAN_VOLTAGE_MIN_V (-10.0f)
-/** @brief 协议约定的电压量程上限，单位 V。 */
-#define SUPERCAP_CAN_VOLTAGE_MAX_V (35.0f)
-/** @brief 协议约定的电流量程下限，单位 A。 */
-#define SUPERCAP_CAN_CURRENT_MIN_A (-25.0f)
-/** @brief 协议约定的电流量程上限，单位 A。 */
-#define SUPERCAP_CAN_CURRENT_MAX_A (25.0f)
-/** @brief 协议约定的可放电功率量程下限，单位 W（仅表示放电能力）。 */
-#define SUPERCAP_CAN_POWER_MIN_W (0.0f)
-/** @brief 协议约定的可放电功率量程上限，单位 W（10 bit 对应 1 W/LSB）。 */
-#define SUPERCAP_CAN_POWER_MAX_W (1023.0f)
-
-
-/** @brief 电容电压反推用的峰值放电电流，单位 A（须与 power_ctrl_config.h 中 POWER_CTRL_INDUCTOR_CURRENT_PEAK_A 同步）。 */
-#define SUPERCAP_CAN_CAP_CURRENT_PEAK_A (15.0f - 1.85f)
-/** @brief 电容电压反推用的满电流电压下界，单位 V（须与 power_ctrl_config.h 中 POWER_CTRL_CAP_LOW_VOLTAGE_V 同步）。 */
-#define SUPERCAP_CAN_CAP_LOW_VOLTAGE_V (10.0f)
-/** @brief 电容电压反推用的低压限流拐点电压，单位 V（须与 power_ctrl_config.h 中 POWER_CTRL_CAP_CURRENT_KNEE_V 同步）。 */
-#define SUPERCAP_CAN_CAP_CURRENT_KNEE_V (5.0f)
-/** @brief 电容电压反推用的拐点处放电电流幅值，单位 A（须与 power_ctrl_config.h 中 POWER_CTRL_CAP_CURRENT_KNEE_A 同步）。 */
-#define SUPERCAP_CAN_CAP_CURRENT_KNEE_A (3.0f)
-/** @brief 低压线性限流段斜率 k = (I_peak - I_knee) / (V_low - V_knee)，单位 A/V。 */
-#define SUPERCAP_CAN_CAP_CURRENT_SLOPE_A_PER_V \
-    ((SUPERCAP_CAN_CAP_CURRENT_PEAK_A - SUPERCAP_CAN_CAP_CURRENT_KNEE_A) \
-     / (SUPERCAP_CAN_CAP_LOW_VOLTAGE_V - SUPERCAP_CAN_CAP_CURRENT_KNEE_V))
-/** @brief 低压线性限流段截距 b = I_knee - k * V_knee，单位 A。 */
-#define SUPERCAP_CAN_CAP_CURRENT_INTERCEPT_A \
-    (SUPERCAP_CAN_CAP_CURRENT_KNEE_A \
-     - SUPERCAP_CAN_CAP_CURRENT_SLOPE_A_PER_V * SUPERCAP_CAN_CAP_CURRENT_KNEE_V)
-/** @brief 高压恒流段与低压线性段分界功率 P_high = V_low * I_peak，单位 W（当前 131.5 W）。 */
-#define SUPERCAP_CAN_CAP_POWER_HIGH_W \
-    (SUPERCAP_CAN_CAP_LOW_VOLTAGE_V * SUPERCAP_CAN_CAP_CURRENT_PEAK_A)
-/** @brief 低压线性段拐点功率 P_knee = V_knee * I_knee，单位 W（当前 15.0 W）。 */
-#define SUPERCAP_CAN_CAP_POWER_KNEE_W \
-    (SUPERCAP_CAN_CAP_CURRENT_KNEE_V * SUPERCAP_CAN_CAP_CURRENT_KNEE_A)
-/** @brief 峰值放电电流倒数 1 / I_peak，单位 V/W，编译期折算避免运行期除法。 */
-#define SUPERCAP_CAN_CAP_INV_CURRENT_PEAK (1.0f / SUPERCAP_CAN_CAP_CURRENT_PEAK_A)
-/** @brief 二次方程求根系数 1 / (2 * k)，单位 V/A，编译期折算避免运行期除法。 */
-#define SUPERCAP_CAN_CAP_INV_TWO_SLOPE (0.5f / SUPERCAP_CAN_CAP_CURRENT_SLOPE_A_PER_V)
+/** @brief 16 位有符号定点满码绝对值，对称映射 ±1638.35 W 并保留 0x0000 精确零点。 */
+#define SUPERCAP_CAN_INT16_MAX_CODE (32767)
+/** @brief 底盘功率定点分辨率，单位 W/LSB。 */
+#define SUPERCAP_CAN_CHASSIS_POWER_LSB_W (0.05f)
+/** @brief 底盘功率发送端乘法缩放系数（1 / 0.05），编译期折算避免运行期除法。 */
+#define SUPERCAP_CAN_CHASSIS_POWER_SCALE (1.0f / SUPERCAP_CAN_CHASSIS_POWER_LSB_W)
+/** @brief 协议约定的底盘功率量程上限，单位 W。 */
+#define SUPERCAP_CAN_CHASSIS_POWER_MAX_W \
+    ((float)SUPERCAP_CAN_INT16_MAX_CODE * SUPERCAP_CAN_CHASSIS_POWER_LSB_W)
+/** @brief 协议约定的底盘功率量程下限，单位 W。 */
+#define SUPERCAP_CAN_CHASSIS_POWER_MIN_W (-SUPERCAP_CAN_CHASSIS_POWER_MAX_W)
+/** @brief 12 位无符号定点满码（范围 0～4095）。 */
+#define SUPERCAP_CAN_UINT12_MAX (0x0FFFU)
+/** @brief 12 位电容电压码掩码，位于 Byte 5～7 的 bit 0～11。 */
+#define SUPERCAP_CAN_CAP_VOLTAGE_MASK (0x0FFFUL)
+/** @brief 协议约定的电容电压量程上限，单位 V（12 bit 对应 0.01 V/LSB）。 */
+#define SUPERCAP_CAN_CAP_VOLTAGE_MAX_V (40.95f)
+/** @brief 电容电压接收端分辨率，单位 V/LSB。 */
+#define SUPERCAP_CAN_CAP_VOLTAGE_LSB_V \
+    (SUPERCAP_CAN_CAP_VOLTAGE_MAX_V / (float)SUPERCAP_CAN_UINT12_MAX)
+/** @brief 电容电压发送端乘法缩放系数，编译期折算避免运行期除法。 */
+#define SUPERCAP_CAN_CAP_VOLTAGE_SCALE \
+    ((float)SUPERCAP_CAN_UINT12_MAX / SUPERCAP_CAN_CAP_VOLTAGE_MAX_V)
+/** @brief 12 位可用功率码在 Byte 5～7 24 位字中的位偏置。 */
+#define SUPERCAP_CAN_POWER_SHIFT (12U)
+/** @brief 12 位可用功率码掩码（范围 0～4095）。 */
+#define SUPERCAP_CAN_POWER_MASK (0x0FFFUL)
+/** @brief 协议约定的可用放电功率量程上限，单位 W（0.0～500.0 W）。 */
+#define SUPERCAP_CAN_POWER_MAX_W (500.0f)
+/** @brief 可用放电功率接收端分辨率，单位 W/LSB。 */
+#define SUPERCAP_CAN_POWER_LSB_W (SUPERCAP_CAN_POWER_MAX_W / (float)SUPERCAP_CAN_UINT12_MAX)
+/** @brief 可用放电功率发送端乘法缩放系数，编译期折算避免运行期除法。 */
+#define SUPERCAP_CAN_POWER_SCALE ((float)SUPERCAP_CAN_UINT12_MAX / SUPERCAP_CAN_POWER_MAX_W)
 
 /* ==================== 结构体定义 ==================== */
 
@@ -126,10 +108,9 @@ typedef struct
     } error_flags;
     uint8_t mcu_temp_c; /**< 芯片温度，单位 °C（由 4 bit 档位乘 10 还原，范围 0～150 °C）。 */
     uint8_t restart_count; /**< Byte 2，超电板故障恢复累计重启次数。 */
-    float chassis_current_a; /**< 底盘侧反馈电流（I_BAT - I_A），单位 A。 */
-    float ref_voltage_v; /**< 裁判端反馈电压，单位 V。 */
-    float discharge_power_max_w; /**< 当前最大可放电功率，单位 W，范围 0～1023 W。 */
-    float cap_voltage_v; /**< 由最大可放电功率反推得到的电容电压，单位 V（功率低于拐点或保护态时为 0 V）。 */
+    float chassis_power_w; /**< Byte 3～4，功控板计算的底盘实测功率，单位 W，范围 -1638.35～+1638.35 W。 */
+    float cap_voltage_v; /**< Byte 5～7 低 12 位，电容实测电压，单位 V，范围 0.00～40.95 V。 */
+    float discharge_power_max_w; /**< Byte 5～7 高 12 位，当前最大可放电功率，单位 W，范围 0.0～500.0 W。 */
 } SupercapCanRxData_t;
 
 #ifdef SUPERCAP_BOARD
