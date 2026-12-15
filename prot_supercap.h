@@ -7,7 +7,8 @@
  *          - Byte 2：8 位累计故障恢复重启次数；
  *          - Byte 3～4：16 位有符号定点底盘实测功率（int16_t，小端序，0.05 W/LSB，范围 -1638.35～+1638.35 W）；
  *          - Byte 5～7：bit 0～11 为 12 位无符号定点电容实测电压（0.00～40.95 V，0.01 V/LSB），
- *            bit 12～23 为 12 位无符号定点最大可放电功率（0.0～500.0 W，500/4095 ≈ 0.1221 W/LSB）。
+ *            bit 12～23 为 12 位无符号定点可用总功率（0.0～1000.0 W，1000/4095 ≈ 0.2442 W/LSB；
+ *            正常无故障运行态为电容放电可用功率加裁判系统目标功率，保护态或故障态为裁判系统目标功率）。
  */
 #ifndef SUPERCAP_PROT_SUPERCAP_H
 #define SUPERCAP_PROT_SUPERCAP_H
@@ -72,8 +73,8 @@
 #define SUPERCAP_CAN_POWER_SHIFT (12U)
 /** @brief 12 位可用功率码掩码（范围 0～4095）。 */
 #define SUPERCAP_CAN_POWER_MASK (0x0FFFUL)
-/** @brief 协议约定的可用放电功率量程上限，单位 W（0.0～500.0 W）。 */
-#define SUPERCAP_CAN_POWER_MAX_W (500.0f)
+/** @brief 协议约定的可用总功率量程上限，单位 W（0.0～1000.0 W）。 */
+#define SUPERCAP_CAN_POWER_MAX_W (1000.0f)
 /** @brief 可用放电功率接收端分辨率，单位 W/LSB。 */
 #define SUPERCAP_CAN_POWER_LSB_W (SUPERCAP_CAN_POWER_MAX_W / (float)SUPERCAP_CAN_UINT12_MAX)
 /** @brief 可用放电功率发送端乘法缩放系数，编译期折算避免运行期除法。 */
@@ -110,7 +111,7 @@ typedef struct
     uint8_t restart_count; /**< Byte 2，超电板故障恢复累计重启次数。 */
     float chassis_power_w; /**< Byte 3～4，功控板计算的底盘实测功率，单位 W，范围 -1638.35～+1638.35 W。 */
     float cap_voltage_v; /**< Byte 5～7 低 12 位，电容实测电压，单位 V，范围 0.00～40.95 V。 */
-    float discharge_power_max_w; /**< Byte 5～7 高 12 位，当前最大可放电功率，单位 W，范围 0.0～500.0 W。 */
+    float discharge_power_max_w; /**< Byte 5～7 高 12 位，当前可用总功率（正常为电容可放电加裁判目标功率，保护/故障为裁判目标功率），单位 W，范围 0.0～1000.0 W。 */
 } SupercapCanRxData_t;
 
 #ifdef SUPERCAP_BOARD

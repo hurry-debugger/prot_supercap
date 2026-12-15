@@ -54,12 +54,16 @@ void SupercapCan_Send1ms(void)
     tx_data[4] = (uint8_t)(raw >> 8U);
 
     /* Byte 5～7：24 位紧凑打包 12 位电容实测电压（低 12 位，0.01 V/LSB）
-     * 与 12 位可用功率（高 12 位，0.0～500.0 W）。
-     * 可用功率 = 电容电压 × 当前放电电流下限幅值。 */
+     * 与 12 位可用总功率（高 12 位，0.0～1000.0 W）。
+     * 正常无故障运行态发送（电容放电可用功率 + 裁判系统目标功率）；
+     * 保护态或故障态时电容放电贡献按 0 W 处理，仅发送裁判系统目标功率。 */
     raw = (uint32_t)SupercapCan_FloatToUint12(adc_fdb.B.V, SUPERCAP_CAN_CAP_VOLTAGE_MAX_V,
                                               SUPERCAP_CAN_CAP_VOLTAGE_SCALE)
         | ((uint32_t)SupercapCan_FloatToUint12(
-               adc_fdb.B.V * (-g_power_ctrl.inductor_current_lower_limit_a),
+               (g_power_ctrl.state == CTRL_MODE && s_error.faults.all == 0U)
+                   ? (adc_fdb.B.V * (-g_power_ctrl.inductor_current_lower_limit_a)
+                      + g_power_ctrl.ref_power_target_w)
+                   : g_power_ctrl.ref_power_target_w,
                SUPERCAP_CAN_POWER_MAX_W, SUPERCAP_CAN_POWER_SCALE)
            << SUPERCAP_CAN_POWER_SHIFT);
     tx_data[5] = (uint8_t)raw;
